@@ -1,0 +1,16 @@
+{
+  "generated": "2026-04-30T23:06:12Z",
+  "version": "v4-gamma1",
+  "source": "Ayuntamiento de Madrid \u2014 Alturas de Edificios",
+  "elev_source": "OpenTopoData SRTM-30m (api.opentopodata.org)",
+  "buildings": 38119,
+  "tiles": 2204,
+  "tile_deg": 0.004,
+  "adj_buf": 1e-06,
+  "bbox": {
+    "w": -3.88387,
+    "s": 40.31747,
+    "e": -3.51978,
+    "n": 40.61693
+  }
+}
