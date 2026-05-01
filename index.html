@@ -1227,7 +1227,13 @@ class ElevCache {
     const k=this._key(z,tx,ty);
     const d=this._tiles.get(k);
     if(d===undefined){
-      this._load(z,tx,ty).then(()=>{if(this._tiles.get(k))scheduleGeoUpdate();});
+      this._load(z,tx,ty).then(()=>{
+        if(this._tiles.get(k)){
+          // Actualizar tanto GL/mobile (scheduleGeoUpdate) como canvas 2D (scheduleRender)
+          scheduleGeoUpdate();
+          shadowDirty=true;scheduleRender();
+        }
+      });
       return null;
     }
     if(d===null)return null;
@@ -1247,7 +1253,12 @@ class ElevCache {
     for(const[lon,lat]of corners){
       const{tx,ty}=this._llt(lon,lat,z);
       const k=this._key(z,tx,ty);
-      if(!seen.has(k)){seen.add(k);this._load(z,tx,ty).then(()=>{if(this._tiles.get(k))scheduleGeoUpdate();});}
+      if(!seen.has(k)){
+        seen.add(k);
+        this._load(z,tx,ty).then(()=>{
+          if(this._tiles.get(k)){scheduleGeoUpdate();shadowDirty=true;scheduleRender();}
+        });
+      }
     }
   }
 }
@@ -1258,9 +1269,11 @@ const elevCache=new ElevCache();
 // Devuelve factor [0..4]; 1 = sin corrección (fallback si el tile no está aún disponible).
 function shadowScale(h,e0,tipLon,tipLat){
   if(h<=0)return 1;
-  const eTip=elevCache.getElev(tipLon,tipLat);
-  if(eTip===null)return 1;
-  return Math.max(0,Math.min(4,(h-(eTip-e0))/h));
+  try{
+    const eTip=elevCache.getElev(tipLon,tipLat);
+    if(eTip===null)return 1;
+    return Math.max(0,Math.min(4,(h-(eTip-e0))/h));
+  }catch{return 1;}
 }
 
 // ── THEME ───────────────────────────────────────────────────────────────────
@@ -1277,9 +1290,18 @@ function toggleTheme(){
         try{map.setLayoutProperty('bld-3d','visibility','visible');}catch(e){}
         // GL layer maneja sombras en 3D (desktop y móvil)
         try{map.setLayoutProperty('bld-shadows','visibility','none');}catch(e){}
-        // Re-aplicar terreno tras cambio de estilo
+        // Re-aplicar terreno tras cambio de estilo (fuente se pierde con setStyle)
         if(_terrainEnabled){
-          try{map.setTerrain({source:'terrain-dem',exaggeration:1.0});}catch(e){}
+          try{
+            if(!map.getSource('terrain-dem')){
+              map.addSource('terrain-dem',{
+                type:'raster-dem',
+                tiles:['https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png'],
+                encoding:'terrarium',tileSize:256,maxzoom:14
+              });
+            }
+            map.setTerrain({source:'terrain-dem',exaggeration:1.0});
+          }catch(e){console.warn('Terrain re-apply failed:',e);}
         }
         push3DBuildings();
       } else if(IS_MOBILE){
@@ -1428,19 +1450,6 @@ function setupMapLayers(){
     try{map.setLayoutProperty('bld-foot-fill','visibility','visible');}catch(e){}
     try{map.setLayoutProperty('bld-foot-line','visibility','visible');}catch(e){}
   }
-
-  // ── TERRENO 3D (Terrarium, AWS — solo en modo 3D) ───────────────────────────
-  if(!map.getSource('terrain-dem')){
-    map.addSource('terrain-dem',{
-      type:'raster-dem',
-      tiles:['https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png'],
-      encoding:'terrarium',tileSize:256,maxzoom:14
-    });
-  }
-  // Aplicar terreno si ya estamos en 3D
-  if(mode==='3d'&&_terrainEnabled){
-    try{map.setTerrain({source:'terrain-dem',exaggeration:1.0});}catch(e){}
-  }
 }
 
 // ── TILES ────────────────────────────────────────────────────────────────────
@@ -1578,14 +1587,20 @@ function setMode(m){
     try{map.setLayoutProperty('bld-shadows','visibility','none');}catch(e){}
     try{map.setLayoutProperty('bld-foot-fill','visibility','none');}catch(e){}
     try{map.setLayoutProperty('bld-foot-line','visibility','none');}catch(e){}
-    // ── Activar terreno 3D real
+    // ── Activar terreno 3D real (fuente añadida aquí, no en setupMapLayers)
     try{
-      if(!map.getSource('terrain-dem'))setupMapLayers();
+      if(!map.getSource('terrain-dem')){
+        map.addSource('terrain-dem',{
+          type:'raster-dem',
+          tiles:['https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png'],
+          encoding:'terrarium',tileSize:256,maxzoom:14
+        });
+      }
       map.setTerrain({source:'terrain-dem',exaggeration:1.0});
       _terrainEnabled=true;
       document.getElementById('terrain-badge').style.display='block';
       document.getElementById('terrain-badge').classList.add('active');
-    }catch(e){}
+    }catch(e){console.warn('Terrain init failed:',e);}
     push3DBuildings();
   }else{
     // Saliendo de 3D: limpiar datos del GL layer
